@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ReCell — EV Battery Second-Life Diagnostics & BESS</title>
+<meta name="description" content="ReCell repurposes retired EV battery packs into certified, bankable stationary energy assets using 15-minute EIS diagnostics and active BMS retrofits.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0D1117;
+    --card:#1E262E;
+    --card-hi:#252F39;
+    --lime:#CCFF00;
+    --teal:#06B6D4;
+    --text:#FFFFFF;
+    --text-dim:#9AA5B1;
+    --text-dimmer:#69737E;
+    --line:#2A343E;
+    --danger:#FF6B5E;
+    --radius:14px;
+    --maxw:1180px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html{scroll-behavior:smooth;}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Inter',sans-serif;
+    line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+  }
+  ::selection{background:var(--lime); color:#0D1117;}
+
+  h1,h2,h3,h4{font-family:'Space Grotesk',sans-serif; letter-spacing:-0.01em; font-weight:600;}
+  .mono{font-family:'JetBrains Mono',monospace;}
+
+  a{color:inherit; text-decoration:none;}
+  img,svg{display:block; max-width:100%;}
+
+  /* background grid + scanline atmosphere */
+  .grid-bg{
+    position:fixed; inset:0; z-index:0; pointer-events:none;
+    background-image:
+      linear-gradient(rgba(204,255,0,0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(204,255,0,0.035) 1px, transparent 1px);
+    background-size:52px 52px;
+    mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, black 10%, transparent 75%);
+  }
+  .noise-vignette{
+    position:fixed; inset:0; z-index:0; pointer-events:none;
+    background: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(6,182,212,0.10), transparent 60%),
+                radial-gradient(ellipse 60% 40% at 100% 100%, rgba(204,255,0,0.06), transparent 60%);
+  }
+
+  .wrap{max-width:var(--maxw); margin:0 auto; padding:0 28px; position:relative; z-index:2;}
+
+  /* ---------- NAV ---------- */
+  header{
+    position:sticky; top:0; z-index:50;
+    background:rgba(13,17,23,0.82);
+    backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line);
+  }
+  .nav{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:16px 28px; max-width:var(--maxw); margin:0 auto;
+  }
+  .logo{
+    display:flex; align-items:center; gap:9px;
+    font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:19px;
+  }
+  .logo .dot{width:9px; height:9px; background:var(--lime); border-radius:2px; box-shadow:0 0 10px var(--lime);}
+  .navlinks{display:flex; gap:32px; align-items:center;}
+  .navlinks a{
+    font-size:13.5px; color:var(--text-dim); font-weight:500;
+    text-transform:uppercase; letter-spacing:0.06em;
+    transition:color .2s ease;
+  }
+  .navlinks a:hover{color:var(--lime);}
+  .navcta{
+    background:var(--lime); color:#0D1117; padding:9px 18px; border-radius:8px;
+    font-weight:600; font-size:13.5px; white-space:nowrap;
+  }
+  .navcta:hover{background:#dbff4d;}
+  .menu-btn{display:none; background:none; border:1px solid var(--line); color:var(--text); padding:8px 10px; border-radius:8px;}
+
+  /* ---------- BUTTONS ---------- */
+  .btn{
+    display:inline-flex; align-items:center; gap:8px;
+    padding:13px 24px; border-radius:9px; font-weight:600; font-size:14.5px;
+    border:1px solid transparent; cursor:pointer;
+  }
+  .btn-primary{background:var(--lime); color:#0D1117;}
+  .btn-primary:hover{background:#dbff4d;}
+  .btn-ghost{background:transparent; color:var(--text); border-color:var(--line);}
+  .btn-ghost:hover{border-color:var(--teal); color:var(--teal);}
+
+  /* ---------- HERO ---------- */
+  .hero{position:relative; padding:96px 0 64px; overflow:hidden;}
+  .eyebrow{
+    display:inline-flex; align-items:center; gap:8px;
+    font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:0.08em;
+    color:var(--teal); border:1px solid rgba(6,182,212,0.35); background:rgba(6,182,212,0.07);
+    padding:7px 13px; border-radius:100px; margin-bottom:26px; text-transform:uppercase;
+  }
+  .eyebrow .pulse{width:6px; height:6px; border-radius:50%; background:var(--teal); box-shadow:0 0 8px var(--teal); animation:blink 1.6s ease-in-out infinite;}
+  @keyframes blink{0%,100%{opacity:1;} 50%{opacity:.25;}}
+
+  .hero h1{
+    font-size:clamp(38px, 6vw, 74px);
+    line-height:1.02;
+    max-width:900px;
+  }
+  .hero h1 .accent{color:var(--lime);}
+  .hero p.lead{
+    font-size:18px; color:var(--text-dim); max-width:600px; margin:26px 0 38px;
+  }
+  .hero-cta{display:flex; gap:14px; flex-wrap:wrap; margin-bottom:70px;}
+
+  /* waveform */
+  .waveform-box{
+    border:1px solid var(--line); background:linear-gradient(180deg, #131A21, #0F151B);
+    border-radius:var(--radius); padding:0; position:relative; overflow:hidden;
+  }
+  .waveform-head{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:14px 20px; border-bottom:1px solid var(--line);
+    font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-dimmer);
+  }
+  .waveform-head .rd{color:var(--lime);}
+  svg#wave{width:100%; height:150px; display:block;}
+  .wave-path{
+    fill:none; stroke:var(--lime); stroke-width:2; filter:drop-shadow(0 0 6px rgba(204,255,0,0.55));
+    stroke-dasharray:1400; stroke-dashoffset:1400;
+    animation:draw 2.6s ease-out forwards, glow 3s ease-in-out 2.6s infinite;
+  }
+  .wave-path2{
+    fill:none; stroke:var(--teal); stroke-width:1.4; opacity:.5;
+    stroke-dasharray:1400; stroke-dashoffset:1400;
+    animation:draw 2.6s ease-out .2s forwards;
+  }
+  @keyframes draw{to{stroke-dashoffset:0;}}
+  @keyframes glow{0%,100%{opacity:1;} 50%{opacity:.72;}}
+
+  /* stat strip */
+  .statstrip{
+    display:grid; grid-template-columns:repeat(4,1fr);
+    border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; margin-top:20px;
+  }
+  .statcell{padding:22px 20px; border-right:1px solid var(--line);}
+  .statcell:last-child{border-right:none;}
+  .statcell .num{font-family:'Space Grotesk',sans-serif; font-size:28px; font-weight:700; color:var(--lime);}
+  .statcell .lbl{font-size:12.5px; color:var(--text-dim); margin-top:4px;}
+
+  /* ---------- SECTION SHELL ---------- */
+  section{padding:100px 0; position:relative;}
+  .section-tag{
+    font-family:'JetBrains Mono',monospace; font-size:12.5px; letter-spacing:0.1em;
+    text-transform:uppercase; color:var(--teal); margin-bottom:14px; display:block;
+  }
+  .section-head{max-width:680px; margin-bottom:56px;}
+  .section-head h2{font-size:clamp(28px,4vw,42px); margin-bottom:16px;}
+  .section-head p{color:var(--text-dim); font-size:16px;}
+
+  .divider-wave{width:100%; height:28px; opacity:.35; margin:0 0 0;}
+
+  /* ---------- CARDS ---------- */
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+    padding:26px; position:relative;
+  }
+  .bracket{position:relative;}
+  .bracket::before, .bracket::after{
+    content:""; position:absolute; width:14px; height:14px; border-color:var(--lime); opacity:.55;
+  }
+  .bracket::before{top:-1px; left:-1px; border-top:2px solid; border-left:2px solid; border-radius:3px 0 0 0;}
+  .bracket::after{bottom:-1px; right:-1px; border-bottom:2px solid; border-right:2px solid; border-radius:0 0 3px 0;}
+
+  .grid-2{display:grid; grid-template-columns:1fr 1fr; gap:20px;}
+  .grid-3{display:grid; grid-template-columns:repeat(3,1fr); gap:20px;}
+  .grid-5{display:grid; grid-template-columns:repeat(5,1fr); gap:16px;}
+
+  /* ---------- PROBLEM ---------- */
+  .problem-card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:24px; border-left:3px solid var(--lime);}
+  .problem-card h3{font-size:17px; margin-bottom:10px;}
+  .problem-card p{color:var(--text-dim); font-size:14.5px;}
+  .problem-card .idx{font-family:'JetBrains Mono',monospace; color:var(--text-dimmer); font-size:12px; margin-bottom:10px; display:block;}
+  .keymetric{
+    margin-top:24px; border:1px solid rgba(255,107,94,0.35); background:rgba(255,107,94,0.08);
+    border-radius:12px; padding:18px 22px; display:flex; gap:12px; align-items:flex-start;
+    font-size:14.5px; color:#FFD6D1;
+  }
+  .keymetric b{color:#fff;}
+
+  /* ---------- MARKET ---------- */
+  .market-num-card{background:var(--card-hi); border:1px solid var(--line); border-radius:var(--radius); padding:26px;}
+  .market-num-card .tag{font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--teal); text-transform:uppercase; letter-spacing:.08em;}
+  .market-num-card .val{font-family:'Space Grotesk',sans-serif; font-size:34px; font-weight:700; margin:10px 0 8px;}
+  .market-num-card p{color:var(--text-dim); font-size:13.5px;}
+
+  .segment-row{display:flex; gap:14px; align-items:center; padding:16px 0; border-bottom:1px solid var(--line);}
+  .segment-row:last-child{border-bottom:none;}
+  .seg-ico{width:38px; height:38px; border-radius:9px; background:rgba(204,255,0,0.12); display:flex; align-items:center; justify-content:center; flex-shrink:0; color:var(--lime); font-family:'JetBrains Mono',monospace; font-weight:600;}
+  .segment-row h4{font-size:14.5px; margin-bottom:3px;}
+  .segment-row p{font-size:13px; color:var(--text-dim);}
+
+  .bignum-card{
+    border:1px solid rgba(204,255,0,0.3); background:radial-gradient(ellipse at top left, rgba(204,255,0,0.10), transparent 60%), var(--card);
+    border-radius:var(--radius); padding:32px; text-align:center;
+  }
+  .bignum-card .n{font-family:'Space Grotesk',sans-serif; font-size:54px; font-weight:700; color:var(--lime); line-height:1;}
+  .bignum-card .l{font-size:13.5px; color:var(--text-dim); margin-top:10px;}
+  .bignum-card .s{font-size:12.5px; color:var(--text-dimmer); margin-top:4px;}
+
+  /* ---------- COMPETITIVE ---------- */
+  .comp-card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:22px;}
+  .comp-card h4{font-size:15.5px; margin-bottom:10px; color:var(--text-dim); font-family:'JetBrains Mono',monospace; text-transform:uppercase; font-weight:500; letter-spacing:.03em;}
+  .comp-card p{font-size:14px; color:#C7CDD3;}
+  .comp-card p b{color:var(--danger); font-weight:600;}
+  .diff-banner{
+    margin-top:22px; border:1px solid rgba(204,255,0,0.35); background:linear-gradient(90deg, rgba(204,255,0,0.10), rgba(6,182,212,0.06));
+    border-radius:12px; padding:22px 26px; font-size:15px;
+  }
+  .diff-banner .lbl{font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--lime); text-transform:uppercase; letter-spacing:.08em; display:block; margin-bottom:8px;}
+
+  /* ---------- PIPELINE ---------- */
+  .pipeline{position:relative; display:grid; grid-template-columns:repeat(3,1fr); gap:22px; margin-bottom:40px;}
+  .pipeline::before{
+    content:""; position:absolute; top:26px; left:8%; right:8%; height:1px;
+    background:repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 12px);
+    z-index:0;
+  }
+  .pstep{position:relative; z-index:1;}
+  .pstep .pnum{
+    width:52px; height:52px; border-radius:50%; background:var(--card); border:1px solid var(--lime);
+    display:flex; align-items:center; justify-content:center; font-family:'JetBrains Mono',monospace; font-weight:600; color:var(--lime);
+    margin-bottom:16px; box-shadow:0 0 0 6px var(--bg);
+  }
+  .pstep h4{font-size:16px; margin-bottom:8px;}
+  .pstep p{font-size:13.5px; color:var(--text-dim);}
+
+  .formula-card{
+    background:#10151B; border:1px solid var(--line); border-radius:var(--radius); padding:28px 32px; margin-bottom:40px;
+    display:flex; align-items:center; justify-content:space-between; gap:24px; flex-wrap:wrap;
+  }
+  .formula-card .flabel{font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-dimmer); text-transform:uppercase; letter-spacing:.08em; margin-bottom:10px;}
+  .formula-card .fexpr{font-family:'JetBrains Mono',monospace; font-size:17px; color:var(--lime); overflow-x:auto;}
+  .formula-card .fnote{font-size:13px; color:var(--text-dim); max-width:280px;}
+
+  .grade-table{width:100%; border-collapse:collapse; margin-top:0;}
+  .grade-table th{
+    text-align:left; font-family:'JetBrains Mono',monospace; font-size:11.5px; text-transform:uppercase; letter-spacing:.06em;
+    color:var(--text-dimmer); padding:12px 16px; border-bottom:1px solid var(--line);
+  }
+  .grade-table td{padding:16px; border-bottom:1px solid var(--line); font-size:14.5px;}
+  .grade-table tr:last-child td{border-bottom:none;}
+  .gpill{display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:7px; font-family:'JetBrains Mono',monospace; font-weight:700; font-size:13px;}
+  .gA{background:rgba(204,255,0,0.15); color:var(--lime);}
+  .gB{background:rgba(6,182,212,0.15); color:var(--teal);}
+  .gC{background:rgba(255,107,94,0.15); color:var(--danger);}
+
+  /* ---------- ECONOMICS ---------- */
+  .econ-grid{display:grid; grid-template-columns:1.15fr 0.85fr; gap:26px; align-items:start;}
+  .cost-table{width:100%; border-collapse:collapse;}
+  .cost-table th{text-align:left; font-family:'JetBrains Mono',monospace; font-size:11.5px; text-transform:uppercase; color:var(--text-dimmer); padding:10px 14px; border-bottom:1px solid var(--line);}
+  .cost-table td{padding:13px 14px; border-bottom:1px solid var(--line); font-size:14px;}
+  .cost-table tr.total td{font-weight:700; color:var(--lime); border-top:1px solid var(--line);}
+  .cost-table td.num{font-family:'JetBrains Mono',monospace; text-align:right;}
+  .chart-wrap{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:22px;}
+
+  .margin-strip{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:24px;}
+  .margin-card{background:var(--card-hi); border:1px solid var(--line); border-radius:12px; padding:20px; text-align:center;}
+  .margin-card .v{font-family:'Space Grotesk',sans-serif; font-size:26px; font-weight:700;}
+  .margin-card .v.lime{color:var(--lime);}
+  .margin-card .v.teal{color:var(--teal);}
+  .margin-card .k{font-size:12px; color:var(--text-dim); margin-top:4px;}
+
+  /* ---------- GTM ---------- */
+  .gtm-list{display:flex; flex-direction:column; gap:0;}
+  .gtm-item{display:flex; gap:16px; padding:20px 0; border-bottom:1px solid var(--line);}
+  .gtm-item:last-child{border:none;}
+  .gtm-badge{font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--bg); background:var(--teal); border-radius:100px; padding:4px 10px; height:fit-content; white-space:nowrap; font-weight:700;}
+  .gtm-item h4{font-size:15.5px; margin-bottom:4px;}
+  .gtm-item p{font-size:13.5px; color:var(--text-dim);}
+
+  .vp-item{display:flex; gap:12px; padding:14px 0; border-bottom:1px dashed var(--line);}
+  .vp-item:last-child{border:none;}
+  .vp-item .ck{color:var(--lime); font-family:'JetBrains Mono',monospace; flex-shrink:0;}
+  .vp-item b{font-size:14.5px;}
+  .vp-item span{font-size:13.5px; color:var(--text-dim); display:block; margin-top:2px;}
+
+  /* ---------- ROADMAP ---------- */
+  .roadmap{display:grid; grid-template-columns:repeat(3,1fr); gap:24px; position:relative;}
+  .phase-card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:26px; position:relative;}
+  .phase-card .phhead{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px;}
+  .phase-card .phtag{font-family:'JetBrains Mono',monospace; font-size:11.5px; color:var(--teal); text-transform:uppercase;}
+  .phase-card h3{font-size:19px; margin-bottom:16px;}
+  .phase-card ul{list-style:none; display:flex; flex-direction:column; gap:12px;}
+  .phase-card li{font-size:13.5px; color:var(--text-dim); padding-left:18px; position:relative;}
+  .phase-card li::before{content:"›"; position:absolute; left:0; color:var(--lime); font-weight:700;}
+
+  /* ---------- RISK ---------- */
+  .risk-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:18px;}
+  .risk-card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:22px; border-top:3px solid var(--danger);}
+  .risk-card h4{font-size:15px; margin-bottom:8px;}
+  .risk-card p{font-size:13.5px; color:var(--text-dim);}
+  .driver-card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:22px; border-top:3px solid var(--teal);}
+  .driver-card h4{font-size:15px; margin-bottom:8px;}
+  .driver-card p{font-size:13.5px; color:var(--text-dim);}
+
+  /* ---------- CTA / FOOTER ---------- */
+  .cta-section{
+    text-align:center; border:1px solid var(--line); border-radius:24px; padding:70px 40px;
+    background:radial-gradient(ellipse at center, rgba(204,255,0,0.08), transparent 65%), var(--card);
+    position:relative; overflow:hidden;
+  }
+  .cta-section h2{font-size:clamp(28px,4vw,44px); margin-bottom:16px;}
+  .cta-section p{color:var(--text-dim); max-width:520px; margin:0 auto 32px;}
+  .cta-btns{display:flex; gap:14px; justify-content:center; flex-wrap:wrap;}
+
+  footer{border-top:1px solid var(--line); padding:48px 0 30px; margin-top:20px;}
+  .foot-grid{display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:30px;}
+  .foot-brand p{color:var(--text-dim); font-size:13.5px; max-width:280px; margin-top:10px;}
+  .foot-cols{display:flex; gap:60px; flex-wrap:wrap;}
+  .foot-col h5{font-family:'JetBrains Mono',monospace; font-size:11.5px; text-transform:uppercase; color:var(--text-dimmer); letter-spacing:.08em; margin-bottom:14px;}
+  .foot-col a{display:block; font-size:13.5px; color:var(--text-dim); margin-bottom:10px;}
+  .foot-col a:hover{color:var(--lime);}
+  .foot-bottom{margin-top:44px; padding-top:22px; border-top:1px solid var(--line); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:12.5px; color:var(--text-dimmer); font-family:'JetBrains Mono',monospace;}
+
+  /* ---------- REVEAL ---------- */
+  .reveal{opacity:0; transform:translateY(18px); transition:opacity .7s ease, transform .7s ease;}
+  .reveal.in{opacity:1; transform:translateY(0);}
+
+  /* ---------- RESPONSIVE ---------- */
+  @media (max-width:900px){
+    .navlinks{display:none;}
+    .menu-btn{display:block;}
+    .grid-2, .econ-grid{grid-template-columns:1fr;}
+    .grid-3, .grid-5{grid-template-columns:1fr 1fr;}
+    .pipeline{grid-template-columns:1fr; }
+    .pipeline::before{display:none;}
+    .roadmap{grid-template-columns:1fr;}
+    .risk-grid{grid-template-columns:1fr;}
+    .statstrip{grid-template-columns:1fr 1fr;}
+    .statcell{border-bottom:1px solid var(--line);}
+    .foot-grid{flex-direction:column;}
+  }
+  @media (max-width:560px){
+    .grid-3, .grid-5{grid-template-columns:1fr;}
+    section{padding:64px 0;}
+    .hero{padding:64px 0 40px;}
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{animation:none !important; transition:none !important;}
+  }
+</style>
+</head>
+<body>
+
+<div class="grid-bg"></div>
+<div class="noise-vignette"></div>
+
+<header>
+  <div class="nav">
+    <div class="logo"><span class="dot"></span>ReCell</div>
+    <nav class="navlinks">
+      <a href="#problem">Problem</a>
+      <a href="#technology">Technology</a>
+      <a href="#economics">Economics</a>
+      <a href="#roadmap">Roadmap</a>
+      <a href="#gtm">Go-To-Market</a>
+    </nav>
+    <a href="#cta" class="navcta">Partner With Us</a>
+  </div>
+</header>
+
+<main>
+  <!-- ================= HERO ================= -->
+  <section class="hero">
+    <div class="wrap">
+      <span class="eyebrow"><span class="pulse"></span>VENTURE X 2026 · IIT (ISM) DHANBAD</span>
+      <h1>Retired EV packs still hold <span class="accent">70–80%</span> of their charge. We turn that into bankable grid assets.</h1>
+      <p class="lead">ReCell replaces 24-hour cycle testing with a 15-minute EIS diagnostic pulse, retrofits packs with active BMS balancing, and issues a digital passport — so second-life batteries stop being a black-box liability and start being a certified asset class.</p>
+      <div class="hero-cta">
+        <a href="#technology" class="btn btn-primary">See the diagnostic pipeline →</a>
+        <a href="#economics" class="btn btn-ghost">View unit economics</a>
+      </div>
+
+      <div class="waveform-box reveal">
+        <div class="waveform-head">
+          <span>EIS_PULSE_TEST.LOG <span class="rd">● LIVE</span></span>
+          <span>10kHz → 0.1Hz SWEEP · Δt = 15 MIN</span>
+        </div>
+        <svg id="wave" viewBox="0 0 1200 150" preserveAspectRatio="none">
+          <path class="wave-path2" d="M0,90 L60,90 L90,40 L120,130 L150,90 L280,90 L310,55 L330,120 L360,90 L520,90 L545,70 L565,105 L590,90 L760,90 L790,30 L815,140 L845,90 L1000,90 L1025,60 L1045,110 L1070,90 L1200,90"/>
+          <path class="wave-path" d="M0,75 L70,75 L100,20 L130,140 L160,75 L300,75 L325,45 L345,110 L370,75 L540,75 L565,55 L585,95 L610,75 L780,75 L805,15 L830,135 L860,75 L1020,75 L1045,50 L1065,100 L1090,75 L1200,75"/>
+        </svg>
+      </div>
+
+      <div class="statstrip reveal">
+        <div class="statcell"><div class="num mono">15min</div><div class="lbl">Diagnostic time vs. 24-hr legacy cycle test</div></div>
+        <div class="statcell"><div class="num mono">45%</div><div class="lbl">CapEx savings vs. new LFP systems</div></div>
+        <div class="statcell"><div class="num mono">Rs.4,100</div><div class="lbl">Production cost per kWh repurposed</div></div>
+        <div class="statcell"><div class="num mono">3</div><div class="lbl">Grades routed automatically: A / B / C</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= PROBLEM ================= -->
+  <section id="problem">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="section-tag">// 01 — The Problem</span>
+        <h2>Scattered supply, safety liabilities, and a diagnostic bottleneck</h2>
+        <p>India's retired EV battery supply chain loses most of its value before it ever reaches a second life — to distrust, informal handling, and a testing process too slow and expensive to run at scale.</p>
+      </div>
+
+      <div class="grid-3 reveal" style="margin-bottom:20px;">
+        <div class="problem-card">
+          <span class="idx">01 / WASTED CAPACITY</span>
+          <h3>Wasted Residual Capacity</h3>
+          <p>EV batteries retire at 70–80% State of Health when automotive range drops — even though that energy remains completely usable for stationary storage.</p>
+        </div>
+        <div class="problem-card">
+          <span class="idx">02 / TRUST</span>
+          <h3>The "Market for Lemons"</h3>
+          <p>Aggregators receive batteries as black boxes with no OEM BMS access or charge logs, forcing buyers to offer rock-bottom prices for unverified health.</p>
+        </div>
+        <div class="problem-card">
+          <span class="idx">03 / THROUGHPUT</span>
+          <h3>The 24-Hour Testing Bottleneck</h3>
+          <p>Legacy refurbishers run full charge-discharge cycle tests, tying up factory floor and power draw for a full day per pack — over Rs. 1,000/kWh in cost.</p>
+        </div>
+      </div>
+      <div class="grid-2 reveal">
+        <div class="problem-card">
+          <span class="idx">04 / SAFETY</span>
+          <h3>Extreme Heat & Thermal Liabilities</h3>
+          <p>Unbalanced second-life cells develop localized overcharging and dendrite growth, triggering thermal runaway risk under Indian summer temperatures above 45°C.</p>
+        </div>
+        <div class="problem-card">
+          <span class="idx">05 / LEAKAGE</span>
+          <h3>Informal Sector Leakage</h3>
+          <p>Retired packs leak into Tier-2/3 repair garages engaging in toxic open-acid leaching and unsafe manual scrapping, outside any compliance registry.</p>
+        </div>
+      </div>
+
+      <div class="keymetric reveal">
+        <span class="mono" style="color:var(--danger); font-size:18px;">⚠</span>
+        <div><b>Key metric:</b> a large share of residual EV battery energy is lost to informal scrapping today, while legacy diagnostics add over Rs. 1,000/kWh before a single pack reaches resale.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MARKET ================= -->
+  <section id="market">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="section-tag">// 02 — Market Opportunity</span>
+        <h2>Demand for low-cost stationary storage is outpacing supply</h2>
+        <p>India's EV adoption curve is creating a growing wave of retired packs, right as telecom, commercial solar, and rural microgrid operators look for cheaper battery storage.</p>
+      </div>
+
+      <div class="grid-2" style="gap:26px; align-items:start;">
+        <div class="grid-3 reveal">
+          <div class="market-num-card">
+            <span class="tag">TAM</span>
+            <div class="val">$3.2B</div>
+            <p>Indian EV battery recycling & repurposing market by 2030</p>
+          </div>
+          <div class="market-num-card">
+            <span class="tag">SAM</span>
+            <div class="val">$850M</div>
+            <p>Indian stationary second-life BESS market — telecom, solar, microgrids</p>
+          </div>
+          <div class="market-num-card">
+            <span class="tag">SOM</span>
+            <div class="val">$45M</div>
+            <p>Initial addressable volume via Tier-1 fleet partnerships</p>
+          </div>
+        </div>
+
+        <div class="card bracket reveal">
+          <span class="section-tag" style="margin-bottom:18px;">Target Customers</span>
+          <div class="segment-row">
+            <div class="seg-ico">01</div>
+            <div><h4>Enterprise Telecom Towers</h4><p>e.g. large tower infrastructure operators needing reliable backup power</p></div>
+          </div>
+          <div class="segment-row">
+            <div class="seg-ico">02</div>
+            <div><h4>Commercial Solar EPC Developers</h4><p>C&I solar projects needing lower-cost battery storage</p></div>
+          </div>
+          <div class="segment-row">
+            <div class="seg-ico">03</div>
+            <div><h4>Off-Grid Agricultural Solar Pumps</h4><p>rural, low C-rate storage applications</p></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="reveal" style="margin-top:24px;">
+        <div class="bignum-card">
+          <div class="n mono">45%</div>
+          <div class="l">CapEx savings for enterprise buyers</div>
+          <div class="s">Repurposed ReCell packs vs. brand-new commercial LFP systems</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= COMPETITIVE ================= -->
+  <section id="competitive">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="section-tag">// 03 — Competitive Landscape</span>
+        <h2>Existing players are slow, manual, or single-OEM locked</h2>
+        <p>Every current approach in India's second-life market has a structural gap in speed, scalability, or multi-OEM compatibility. ReCell's stack is built to close all three at once.</p>
+      </div>
+
+      <div class="grid-2 reveal" style="margin-bottom:18px;">
+        <div class="comp-card">
+          <h4>LOHUM Cleantech</h4>
+          <p>Relies heavily on <b>24-hour cycle testing</b>, leading to factory floor bottlenecks and high electricity costs; increasingly weighted toward raw black-mass recycling over second-life assembly.</p>
+        </div>
+        <div class="comp-card">
+          <h4>LICO Materials</h4>
+          <p>High <b>manual cell-sorting overhead</b>; lacks automated non-invasive impedance testing and predictive pre-arrival fleet telemetry.</p>
+        </div>
+      </div>
+      <div class="grid-2 reveal">
+        <div class="comp-card">
+          <h4>Nunam</h4>
+          <p>Deploys second-life packs with <b>standard passive BMS balancing</b> and no automated module isolation — higher failure rates under high ambient summer heat.</p>
+        </div>
+        <div class="comp-card">
+          <h4>JSW MG Motor (Project REVIVE)</h4>
+          <p>Built for <b>MG's closed-loop architecture</b> specifically; cannot scale across heterogeneous, multi-OEM, multi-chemistry 2W/3W/4W packs.</p>
+        </div>
+      </div>
+
+      <div class="diff-banner reveal">
+        <span class="lbl">The ReCell Differentiation</span>
+        15-minute EIS pulse testing + active BMS capacitive charge balancing + CPCB digital battery passport monetization — a single stack no incumbent runs end-to-end.
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= TECHNOLOGY ================= -->
+  <section id="technology">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="section-tag">// 04 — How ReCell Works</span>
+        <h2>A two-tier diagnostic pipeline, built to replace the 24-hour test</h2>
+        <p>Every incoming pack is pre-screened in the cloud before it arrives, then physically diagnosed, graded, and hardware-retrofitted for safe second-life duty — in a fraction of the legacy time.</p>
+      </div>
+
+      <div class="pipeline reveal">
+        <div class="pstep">
+          <div class="pnum">T1</div>
+          <h4>Cloud AI Pre-Screen</h4>
+          <p>Pulls 6–12 months of historical fleet telemetry — charge/discharge rates, thermal spikes — before physical delivery, to flag severe internal damage early.</p>
+        </div>
+        <div class="pstep">
+          <div class="pnum">T2</div>
+          <h4>15-Minute EIS Pulse Test</h4>
+          <p>Multi-channel potentiostats sweep 10kHz → 0.1Hz to isolate Ohmic and Charge-Transfer resistance, calculating an approximate State of Health.</p>
+        </div>
+        <div class="pstep">
+          <div class="pnum">T3</div>
+          <h4>Dendrite & Micro-Short Screening</h4>
+          <p>A 10-second 5C discharge pulse checks instantaneous voltage drop. A risk flag routes the module directly to recycling instead of reassembly.</p>
+        </div>
+      </div>
+
+      <div class="formula-card reveal">
+        <div>
+          <div class="flabel">Approximate SoH Estimation Model</div>
+          <div class="fexpr">SoH ≈ [ 1 − (Rct,current − Rct,nominal) / (Rct,max − Rct,nominal) ] × 100%</div>
+        </div>
+        <div class="fnote">Used alongside cycle-count and temperature-history priors from the Tier-1 telemetry pre-screen to arrive at a final graded SoH.</div>
+      </div>
+
+      <div class="grid-2 reveal" style="align-items:start; gap:26px;">
+        <div class="card bracket">
+          <span class="section-tag" style="margin-bottom:16px;">Automated Grading</span>
+          <table class="grade-table">
+            <thead><tr><th>Grade</th><th>SoH Range</th><th>Application</th></tr></thead>
+            <tbody>
+              <tr><td><span class="gpill gA">A</span></td><td class="mono">75%–80%</td><td>Telecom tower BESS</td></tr>
+              <tr><td><span class="gpill gB">B</span></td><td class="mono">60%–74%</td><td>Rural microgrids, solar pumps</td></tr>
+              <tr><td><span class="gpill gC">C</span></td><td class="mono">&lt;60%</td><td>Routed to recyclers</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card bracket">
+          <span class="section-tag" style="margin-bottom:16px;">Active Safety Retrofit</span>
+          <div class="vp-item"><span class="ck">→</span><div><b>Active capacitive charge balancing</b><span>replaces passive resistor heat dissipation, eliminating localized overcharging.</span></div></div>
+          <div class="vp-item"><span class="ck">→</span><div><b>Solid-state isolation relays</b><span>isolate a failing module within milliseconds above 55°C or ΔV > 50mV.</span></div></div>
+          <div class="vp-item"><span class="ck">→</span><div><b>Potassium micro-aerosol suppression</b><span>self-triggers within milliseconds of gas detection, inside IP67 enclosures.</span></div></div>
+          <div class="vp-item"><span class="ck">→</span><div><b>Digital battery passport</b><span>laser-etched QR links every module to an immutable ReCell cloud record.</span></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ECONOMICS ================= -->
+  <section id="economics">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="section-tag">// 05 — Unit Economics</span>
+        <h2>Two revenue streams, per kWh repurposed</h2>
+        <p>Direct B2B hardware sales combine with CPCB EPR credit monetization to give ReCell a margin structure that holds up against legacy refurbishing costs.</p>
+      </div>
+
+      <div class="econ-grid reveal">
+        <div class="card bracket">
+          <span class="section-tag" style="margin-bottom:10px;">Production Cost Breakdown</span>
+          <table class="cost-table">
+            <thead><tr><th>Cost Head</th><th style="text-align:right;">Rs./kWh</th></tr></thead>
+            <tbody>
+              <tr><td>Sourcing Buyback (1.8× premium over informal scrap)</td><td class="num mono">1,800</td></tr>
+              <tr><td>Class 9 Hazmat Logistics (UN 38.3 transit)</td><td class="num mono">400</td></tr>
+              <tr><td>15-Min EIS Hardware Diagnostics</td><td class="num mono">250</td></tr>
+              <tr><td>Smart Active BMS Retrofit Board & Harness</td><td class="num mono">1,000</td></tr>
+              <tr><td>Micro-Aerosol Fire Pod & IP67 Enclosure</td><td class="num mono">350</td></tr>
+              <tr><td>Amortized Facility Overhead & OpEx</td><td class="num mono">300</td></tr>
+              <tr class="total"><td>Total Production Cost</td><td class="num mono">4,100</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="chart-wrap">
+          <span class="section-tag" style="margin-bottom:6px;">Cost Head Distribution</span>
+          <canvas id="costChart" height="230"></canvas>
+        </div>
+      </div>
+
+      <div class="margin-strip reveal">
+        <div class="margin-card">
+          <div class="v mono">Rs. 12,000</div>
+          <div class="k">Target B2B selling price — ~45–50% discount vs. new commercial LFP BESS</div>
+        </div>
+        <div class="margin-card">
+          <div class="v mono lime">Rs. 100</div>
+          <div class="k">CPCB EPR credit revenue per kWh (BWMR refurbishing certificates)</div>
+        </div>
+        <div class="margin-card">
+          <div class="v mono teal">Rs. 8,000</div>
+          <div class="k">Effective net profit per kWh, direct sales + EPR credits combined</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= GTM ================= -->
+  <section id="gtm">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="section-tag">// 06 — Go-To-Market</span>
+        <h2>Tiered B2B targeting, backed by fleet-level sourcing</h2>
+      </div>
+
+      <div class="grid-2 reveal" style="gap:26px; align-items:start;">
+        <div class="card bracket">
+          <span class="section-tag" style="margin-bottom:6px;">Customer Segments</span>
+          <div class="gtm-list">
+            <div class="gtm-item"><span class="gtm-badge">PRIMARY</span><div><h4>Telecom Towers</h4><p>Replacing expensive legacy lead-acid and new Li-ion backup with Grade A ReCell packs.</p></div></div>
+            <div class="gtm-item"><span class="gtm-badge">SECONDARY</span><div><h4>Microgrids & Solar Storage</h4><p>Low-cost Grade B storage for off-grid rural power and agri-solar irrigation pumps.</p></div></div>
+            <div class="gtm-item"><span class="gtm-badge">TERTIARY</span><div><h4>EV OEMs & Fleet Operators</h4><p>Battery take-back, diagnostics, and certified EPR credit generation services.</p></div></div>
+          </div>
+        </div>
+        <div class="card bracket">
+          <span class="section-tag" style="margin-bottom:6px;">Value Proposition</span>
+          <div class="vp-item"><span class="ck">✓</span><div><b>Disruptive pricing</b><span>~45–50% cost savings vs. brand-new LFP packs, delivered at scale.</span></div></div>
+          <div class="vp-item"><span class="ck">✓</span><div><b>Dual monetization</b><span>direct B2B hardware sales/leases plus EPR credit revenue per kWh processed.</span></div></div>
+          <div class="vp-item"><span class="ck">✓</span><div><b>Risk-free adoption</b><span>tiered 2–3 year performance warranties backed by continuous IoT health monitoring.</span></div></div>
+          <div class="vp-item"><span class="ck">✓</span><div><b>Fleet partnerships</b><span>long-term MOUs with fleet operators for first-right-of-refusal on retired battery inventory.</span></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ROADMAP ================= -->
+  <section id="roadmap">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="section-tag">// 07 — 24-Month Roadmap</span>
+        <h2>Phased path to scale commercial processing capacity</h2>
+      </div>
+
+      <div class="roadmap reveal">
+        <div class="phase-card">
+          <div class="phhead"><h3>Phase 1 · Pilot</h3><span class="phtag mono">M0–M6</span></div>
+          <ul>
+            <li>Procurement agreements with EV fleet operators for predictable pack supply</li>
+            <li>Set up initial ReCell testing hub with EIS diagnostic equipment</li>
+            <li>Run a 50–100 kWh pilot batch with anchor B2B clients</li>
+          </ul>
+        </div>
+        <div class="phase-card">
+          <div class="phhead"><h3>Phase 2 · Operationalize</h3><span class="phtag mono">M6–M12</span></div>
+          <ul>
+            <li>Complete safety certifications relevant to second-life BESS deployment</li>
+            <li>Integrate CPCB API for automated EPR credit trading</li>
+            <li>Standardize reverse logistics, warranty frameworks, and SLA contracts</li>
+          </ul>
+        </div>
+        <div class="phase-card">
+          <div class="phhead"><h3>Phase 3 · Scale</h3><span class="phtag mono">M12–M24</span></div>
+          <ul>
+            <li>Scale hub capacity to process 10+ MWh annually across tier-1 corridors</li>
+            <li>Expand into agri-solar microgrids and industrial UPS backup</li>
+            <li>Launch diagnostic software licensing for third-party refurbishers</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= RISK ================= -->
+  <section id="risk">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="section-tag">// 08 — Risk & Scalability</span>
+        <h2>Engineered for Indian heat, sourcing volatility, and multi-OEM scale</h2>
+      </div>
+
+      <div class="grid-2 reveal" style="gap:26px; align-items:start;">
+        <div>
+          <span class="section-tag" style="margin-bottom:14px;">Key Risks & Mitigation</span>
+          <div class="risk-grid">
+            <div class="risk-card"><h4>Thermal Runaway & Fire Safety</h4><p>Modular IP67 enclosures with potassium aerosol suppression trigger within milliseconds of gas detection.</p></div>
+            <div class="risk-card"><h4>High Ambient Temperatures</h4><p>Thermal baselines and active management engineered specifically for 45–50°C summer conditions.</p></div>
+            <div class="risk-card"><h4>Sourcing Volatility</h4><p>B2B buyback agreements with fleet operators and logistics partners secure predictable pack supply.</p></div>
+            <div class="risk-card"><h4>Regulatory Compliance</h4><p>Automated digital chain-of-custody aligned to India's Battery Waste Management Rules (BWMR).</p></div>
+          </div>
+        </div>
+        <div>
+          <span class="section-tag" style="margin-bottom:14px;">Scalability Drivers</span>
+          <div class="risk-grid">
+            <div class="driver-card"><h4>Hub-and-Spoke Model</h4><p>Low-CapEx refurbishing spokes near major EV hubs, connected to a central cloud diagnostic backend.</p></div>
+            <div class="driver-card"><h4>Multi-OEM Compatibility</h4><p>Software-driven diagnostic models scale across pack geometries without costly hardware re-tooling.</p></div>
+            <div class="driver-card"><h4>Robust Unit Economics</h4><p>Cost structure holds a healthy margin even after a realistic, credibility-preserving discount to new-system pricing.</p></div>
+            <div class="driver-card"><h4>Software Licensing</h4><p>Diagnostic stack can be licensed to third-party recyclers and refurbishers as a second revenue rail.</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= CTA ================= -->
+  <section id="cta">
+    <div class="wrap">
+      <div class="cta-section reveal">
+        <span class="eyebrow" style="margin-bottom:22px;"><span class="pulse"></span>ReCell · Circular Energy Infrastructure</span>
+        <h2>Turning retired EV battery liability into certified clean energy infrastructure.</h2>
+        <p>We're looking for fleet partners, telecom infra buyers, and pilot sites across India. Let's put idle capacity to work.</p>
+        <div class="cta-btns">
+          <a href="#" class="btn btn-primary">Book a pilot conversation →</a>
+          <a href="#" class="btn btn-ghost">Download the deck</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <div class="logo"><span class="dot"></span>ReCell</div>
+        <p>Rapid EIS diagnostics and active BMS retrofits for second-life EV batteries — built at IIT (ISM) Dhanbad.</p>
+      </div>
+      <div class="foot-cols">
+        <div class="foot-col">
+          <h5>Platform</h5>
+          <a href="#technology">Diagnostics</a>
+          <a href="#economics">Economics</a>
+          <a href="#roadmap">Roadmap</a>
+        </div>
+        <div class="foot-col">
+          <h5>Company</h5>
+          <a href="#problem">Problem</a>
+          <a href="#market">Market</a>
+          <a href="#gtm">Go-to-market</a>
+        </div>
+        <div class="foot-col">
+          <h5>Team — Ctrl+Sleep</h5>
+          <a>Shreyansh Sahoo (Lead)</a>
+          <a>Adavya Singh · Peyush Godiyal</a>
+          <a>Sriyanshu Sahu · Ujjwal Soni</a>
+        </div>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>© 2026 RECELL / CTRL+SLEEP — VENTURE X, IIT (ISM) DHANBAD</span>
+      <span>BUILT FOR CIRCULAR ENERGY INFRASTRUCTURE</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // scroll reveal
+  const revealEls = document.querySelectorAll('.reveal');
+  const io = new IntersectionObserver((entries)=>{
+    entries.forEach(e=>{ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, {threshold:0.12});
+  revealEls.forEach(el=>io.observe(el));
+
+  // cost distribution donut chart
+  const ctx = document.getElementById('costChart');
+  if(ctx){
+    new Chart(ctx, {
+      type:'doughnut',
+      data:{
+        labels:['Sourcing Buyback','Active BMS Retrofit','Diagnostics & OpEx','Hazmat Logistics','Safety Housing'],
+        datasets:[{
+          data:[1800,1000,550,400,350],
+          backgroundColor:['#CCFF00','#06B6D4','#8FE000','#3FA7BE','#4A5B66'],
+          borderColor:'#1E262E',
+          borderWidth:3,
+          hoverOffset:6
+        }]
+      },
+      options:{
+        responsive:true,
+        cutout:'62%',
+        plugins:{
+          legend:{
+            position:'bottom',
+            labels:{ color:'#9AA5B1', font:{family:"'JetBrains Mono', monospace", size:11}, padding:14, boxWidth:10 }
+          },
+          tooltip:{
+            backgroundColor:'#1E262E', borderColor:'#2A343E', borderWidth:1,
+            titleColor:'#fff', bodyColor:'#CCFF00', titleFont:{family:"'Inter'"}, bodyFont:{family:"'JetBrains Mono'"},
+            callbacks:{ label:(c)=> ' Rs. ' + c.parsed + '/kWh' }
+          }
+        }
+      }
+    });
+  }
+</script>
+
+</body>
+</html>
